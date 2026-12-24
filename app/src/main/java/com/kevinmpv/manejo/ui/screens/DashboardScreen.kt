@@ -1,6 +1,10 @@
 package com.kevinmpv.manejo.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,14 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.TrendingDown
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Restaurant
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -54,64 +59,249 @@ import com.kevinmpv.manejo.domain.InsightTone
 import com.kevinmpv.manejo.ui.ManejoUiState
 import com.kevinmpv.manejo.ui.components.ChartSeriesPoint
 import com.kevinmpv.manejo.ui.components.MacroProgressBar
+import com.kevinmpv.manejo.ui.components.MacroSplitBar
 import com.kevinmpv.manejo.ui.components.MetricLineChart
+import com.kevinmpv.manejo.ui.components.MiniSparkline
 import com.kevinmpv.manejo.ui.components.MuscleVolumeBars
-import com.kevinmpv.manejo.ui.theme.AmberAccent
-import com.kevinmpv.manejo.ui.theme.EmeraldPrimary
-import com.kevinmpv.manejo.ui.theme.RoseAlert
-import com.kevinmpv.manejo.ui.theme.SkyAccent
+import com.kevinmpv.manejo.ui.components.ProgressRing
+import com.kevinmpv.manejo.ui.theme.MistBlue
+import com.kevinmpv.manejo.ui.theme.MutedCoral
+import com.kevinmpv.manejo.ui.theme.TealPrimary
+import com.kevinmpv.manejo.ui.theme.WarmSand
+import java.util.Calendar
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private enum class TimeRange(val label: String, val days: Int?) {
+    D7("7D", 7),
+    D14("14D", 14),
+    D30("30D", 30),
+    ALL("Todo", null)
+}
+
+private enum class ExerciseMetricMode(val label: String) {
+    ONE_RM("1RM est."),
+    VOLUME("Volumen"),
+    MAX_WEIGHT("Peso máx")
+}
+
+private enum class BodyMetricMode(val label: String) {
+    WEIGHT("Peso"),
+    MUSCLE("Músculo"),
+    FAT("% Grasa")
+}
 
 @Composable
 fun DashboardScreen(
     state: ManejoUiState,
     onSelectExercise: (String) -> Unit,
-    onGoToCheckIn: () -> Unit,
+    onGoToCheckIn: (String?) -> Unit,
     onLoadSampleData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showVolumeChart by remember { mutableStateOf(false) }
+    var range by remember { mutableStateOf(TimeRange.ALL) }
+    var exerciseMode by remember { mutableStateOf(ExerciseMetricMode.ONE_RM) }
+    var bodyMode by remember { mutableStateOf(BodyMetricMode.WEIGHT) }
+    var showMovingAvg by remember { mutableStateOf(true) }
+    var selectedMuscleGroup by remember { mutableStateOf<String?>(null) }
+
+    val now = remember(state.workouts, state.bodyMetrics) { System.currentTimeMillis() }
+    val cutoff = range.days?.let { now - it * FitnessAnalytics.DAY_MILLIS }
+
+    val filteredWorkouts = remember(state.workouts, cutoff) {
+        if (cutoff == null) state.workouts else state.workouts.filter { it.session.dateMillis >= cutoff }
+    }
+    val filteredMetrics = remember(state.bodyMetrics, cutoff) {
+        if (cutoff == null) state.bodyMetrics else state.bodyMetrics.filter { it.dateMillis >= cutoff }
+    }
+
+    val filteredVolumeByGroup = remember(filteredWorkouts) {
+        FitnessAnalytics.buildVolumeByMuscleGroup(filteredWorkouts)
+    }
+    val groupExercises = remember(filteredWorkouts, selectedMuscleGroup) {
+        val group = selectedMuscleGroup ?: return@remember emptyMap()
+        val totals = mutableMapOf<String, Double>()
+        filteredWorkouts.forEach { w ->
+            w.sets.filter { (it.muscleGroup.ifBlank { w.session.muscleGroup }) == group }.forEach { s ->
+                totals[s.exerciseName] = (totals[s.exerciseName] ?: 0.0) +
+                    FitnessAnalytics.calculateVolume(s.weightKg, s.reps, s.sets)
+            }
+        }
+        totals
+    }
+
+    val filteredExerciseSeries = remember(filteredWorkouts, state.selectedExercise) {
+        state.selectedExercise?.let {
+            FitnessAnalytics.buildExerciseProgressSeries(filteredWorkouts, it)
+        }.orEmpty()
+    }
+    val filteredWeightTrend = remember(filteredMetrics) {
+        FitnessAnalytics.buildWeightTrend(filteredMetrics)
+    }
+    val filteredMuscleTrend = remember(filteredMetrics) {
+        FitnessAnalytics.buildMuscleTrend(filteredMetrics)
+    }
+    val fatPoints = remember(filteredMetrics) {
+        filteredMetrics
+            .filter { it.bodyFatPct != null }
+            .sortedBy { it.dateMillis }
+            .map { ChartSeriesPoint(it.dateMillis, it.bodyFatPct!!) }
+    }
+
+    val sessionVolumes = remember(filteredWorkouts) {
+        filteredWorkouts.sortedBy { it.session.dateMillis }.map { FitnessAnalytics.workoutVolume(it) }
+    }
     val hasAnyData = state.workouts.isNotEmpty() || state.bodyMetrics.isNotEmpty() || state.meals.isNotEmpty()
+
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "¡Buenos días!"
+            in 12..18 -> "¡Buenas tardes!"
+            else -> "¡Buenas noches!"
+        }
+    }
+
+    val weeklySessionGoal = 4
+    val weeklyGoalProgress = (state.weeklyVolume.sessionsLast7Days.toFloat() / weeklySessionGoal).coerceIn(0f, 1f)
+    val weightDiffToGoal = state.weightTrend.latestWeightKg?.let { it - state.profile.targetWeightKg }
+
+    val chartPalette = listOf(TealPrimary, MistBlue, WarmSand, MutedCoral, Color(0xFF8AB8A8), Color(0xFFB4A7D6))
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header
+        // Dynamic Hero Header Card with Ring & Quick Actions
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(
+                                TealPrimary.copy(alpha = 0.16f),
+                                MistBlue.copy(alpha = 0.08f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    .padding(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$greeting · Manejo",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Meta: ${state.profile.goal}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TealPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (weightDiffToGoal != null) {
+                                val label = if (abs(weightDiffToGoal) < 0.2) {
+                                    "¡En tu peso meta!"
+                                } else {
+                                    "A ${FitnessAnalytics.formatOneDecimal(abs(weightDiffToGoal))} kg de tu meta (${FitnessAnalytics.formatOneDecimal(state.profile.targetWeightKg)} kg)"
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        ProgressRing(
+                            progress = weeklyGoalProgress,
+                            valueText = "${state.weeklyVolume.sessionsLast7Days}/$weeklySessionGoal",
+                            label = "esta sem",
+                            color = TealPrimary,
+                            size = 82.dp
+                        )
+                    }
+
+                    // Quick Action Pills directly on Home
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QuickActionPill(
+                            label = "Gym",
+                            icon = Icons.Default.FitnessCenter,
+                            accent = TealPrimary,
+                            onClick = { onGoToCheckIn("GYM") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionPill(
+                            label = "Peso",
+                            icon = Icons.Default.MonitorWeight,
+                            accent = MistBlue,
+                            onClick = { onGoToCheckIn("BODY") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        QuickActionPill(
+                            label = "Comida",
+                            icon = Icons.Default.Restaurant,
+                            accent = WarmSand,
+                            onClick = { onGoToCheckIn("MEAL") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Interactive Time Range Selector
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text(
-                    text = "Manejo",
-                    style = MaterialTheme.typography.headlineLarge
-                )
-                Text(
-                    text = "Meta: ${state.profile.goal}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = EmeraldPrimary
-                )
-            }
-            Button(onClick = onGoToCheckIn) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Registrar")
+            Text(
+                text = "Resumen del periodo",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TimeRange.entries.forEach { option ->
+                    FilterChip(
+                        selected = range == option,
+                        onClick = { range = option },
+                        label = { Text(option.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = TealPrimary.copy(alpha = 0.22f),
+                            selectedLabelColor = TealPrimary
+                        )
+                    )
+                }
             }
         }
 
         if (!hasAnyData) {
             EmptyDashboardCard(
-                onGoToCheckIn = onGoToCheckIn,
+                onGoToCheckIn = { onGoToCheckIn(null) },
                 onLoadSampleData = onLoadSampleData
             )
         }
 
-        // KPI Grid (2x2)
+        // KPI Grid (2x2) with embedded mini sparklines
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -125,15 +315,17 @@ fun DashboardScreen(
                 value = "${FitnessAnalytics.formatNumber(state.weeklyVolume.currentWeekVolumeKg)} kg",
                 subtitle = volPct,
                 icon = Icons.Default.FitnessCenter,
-                accentColor = EmeraldPrimary,
+                accentColor = TealPrimary,
+                sparklineValues = sessionVolumes,
                 modifier = Modifier.weight(1f)
             )
             KpiCard(
-                title = "Sesiones 7d",
-                value = "${state.weeklyVolume.sessionsLast7Days}",
-                subtitle = "${state.workouts.size} en total",
+                title = "Sesiones (${range.label})",
+                value = "${filteredWorkouts.size}",
+                subtitle = "${state.weeklyVolume.sessionsLast7Days} últimos 7d",
                 icon = Icons.Default.AutoGraph,
-                accentColor = SkyAccent,
+                accentColor = MistBlue,
+                sparklineValues = emptyList(),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -142,10 +334,10 @@ fun DashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val weightVal = state.weightTrend.latestWeightKg?.let {
+            val weightVal = filteredWeightTrend.latestWeightKg?.let {
                 "${FitnessAnalytics.formatOneDecimal(it)} kg"
             } ?: "—"
-            val weightSub = state.weightTrend.weeklyRateKg?.let {
+            val weightSub = filteredWeightTrend.weeklyRateKg?.let {
                 val sign = if (it >= 0) "+" else ""
                 "$sign${FitnessAnalytics.formatOneDecimal(it)} kg/sem"
             } ?: "Meta: ${FitnessAnalytics.formatOneDecimal(state.profile.targetWeightKg)} kg"
@@ -154,13 +346,14 @@ fun DashboardScreen(
                 value = weightVal,
                 subtitle = weightSub,
                 icon = Icons.Default.MonitorWeight,
-                accentColor = if ((state.weightTrend.weeklyRateKg ?: 0.0) <= 0.0) EmeraldPrimary else AmberAccent,
+                accentColor = WarmSand,
+                sparklineValues = filteredWeightTrend.points.map { it.value },
                 modifier = Modifier.weight(1f)
             )
-            val muscleVal = state.muscleTrend.latestMuscleKg?.let {
+            val muscleVal = filteredMuscleTrend.latestMuscleKg?.let {
                 "${FitnessAnalytics.formatOneDecimal(it)} kg"
             } ?: "—"
-            val muscleSub = state.muscleTrend.totalDeltaKg?.let {
+            val muscleSub = filteredMuscleTrend.totalDeltaKg?.let {
                 val sign = if (it >= 0) "+" else ""
                 "$sign${FitnessAnalytics.formatOneDecimal(it)} kg total"
             } ?: "Opcional en chequeo"
@@ -168,8 +361,9 @@ fun DashboardScreen(
                 title = "Masa muscular",
                 value = muscleVal,
                 subtitle = muscleSub,
-                icon = Icons.Default.TrendingUp,
-                accentColor = SkyAccent,
+                icon = Icons.AutoMirrored.Filled.TrendingUp,
+                accentColor = TealPrimary,
+                sparklineValues = filteredMuscleTrend.points.map { it.value },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -177,24 +371,28 @@ fun DashboardScreen(
         // Insights
         if (state.insights.isNotEmpty()) {
             SectionCard(title = "Análisis automático", icon = Icons.Default.Lightbulb) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     state.insights.forEach { insight ->
-                        InsightRow(insight)
+                        InsightPillCard(insight)
                     }
                 }
             }
         }
 
-        // Exercise Progress (1RM & Volume)
-        SectionCard(title = "Progreso de gym (1RM / Volumen)", icon = Icons.Default.FitnessCenter) {
+        // Interactive Exercise Progress (1RM / Volume / Max Weight)
+        SectionCard(title = "Progreso de gym", icon = Icons.Default.FitnessCenter) {
             if (state.exerciseOptions.isEmpty()) {
                 Text(
-                    "Registra tu primer entrenamiento en Preguntas para ver tu evolución de 1RM y volumen.",
+                    "Registra tu primer entrenamiento en Preguntas para ver tu evolución interactiva.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                // Exercise selector chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -207,116 +405,124 @@ fun DashboardScreen(
                             onClick = { onSelectExercise(exercise) },
                             label = { Text(exercise) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldPrimary.copy(alpha = 0.22f),
-                                selectedLabelColor = EmeraldPrimary
+                                selectedContainerColor = TealPrimary.copy(alpha = 0.22f),
+                                selectedLabelColor = TealPrimary
                             )
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !showVolumeChart,
-                        onClick = { showVolumeChart = false },
-                        label = { Text("1RM estimado") }
-                    )
-                    FilterChip(
-                        selected = showVolumeChart,
-                        onClick = { showVolumeChart = true },
-                        label = { Text("Volumen") }
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-
-                val series = state.selectedExerciseSeries
-                val chartPoints = series.map {
-                    ChartSeriesPoint(
-                        dateMillis = it.dateMillis,
-                        value = if (showVolumeChart) it.totalVolumeKg else it.estimated1RM
-                    )
-                }
-
-                if (series.isNotEmpty()) {
-                    val last = series.last()
-                    val best = series.maxOf { it.estimated1RM }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (showVolumeChart) {
-                                "Último vol.: ${FitnessAnalytics.formatNumber(last.totalVolumeKg)} kg"
-                            } else {
-                                "Último 1RM: ${FitnessAnalytics.formatOneDecimal(last.estimated1RM)} kg"
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            color = EmeraldPrimary
-                        )
-                        Text(
-                            text = "Récord 1RM: ${FitnessAnalytics.formatOneDecimal(best)} kg",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    ExerciseMetricMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = exerciseMode == mode,
+                            onClick = { exerciseMode = mode },
+                            label = { Text(mode.label) }
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
+                Spacer(modifier = Modifier.height(8.dp))
 
-                MetricLineChart(
-                    points = chartPoints,
-                    lineColor = if (showVolumeChart) SkyAccent else EmeraldPrimary,
-                    unitSuffix = "kg"
-                )
+                AnimatedContent(targetState = Pair(state.selectedExercise, exerciseMode), label = "ex_chart") { (_, mode) ->
+                    val chartPoints = filteredExerciseSeries.map { p ->
+                        val v = when (mode) {
+                            ExerciseMetricMode.ONE_RM -> p.estimated1RM
+                            ExerciseMetricMode.VOLUME -> p.totalVolumeKg
+                            ExerciseMetricMode.MAX_WEIGHT -> p.bestWeightKg
+                        }
+                        ChartSeriesPoint(
+                            dateMillis = p.dateMillis,
+                            value = v,
+                            detail = "${FitnessAnalytics.formatOneDecimal(p.bestWeightKg)} kg · ${p.bestReps} reps · RPE ${FitnessAnalytics.formatOneDecimal(p.averageRpe)}"
+                        )
+                    }
+                    val color = when (mode) {
+                        ExerciseMetricMode.ONE_RM -> TealPrimary
+                        ExerciseMetricMode.VOLUME -> MistBlue
+                        ExerciseMetricMode.MAX_WEIGHT -> WarmSand
+                    }
+                    MetricLineChart(
+                        points = chartPoints,
+                        lineColor = color,
+                        unitSuffix = "kg"
+                    )
+                }
             }
         }
 
-        // Volume distribution by muscle group
+        // Interactive Volume distribution by muscle group
         SectionCard(title = "Volumen por grupo muscular", icon = Icons.Default.AutoGraph) {
-            MuscleVolumeBars(
-                items = state.volumeByMuscleGroup,
-                barColor = EmeraldPrimary
-            )
-        }
-
-        // Body weight trend
-        SectionCard(title = "Tendencia de peso y masa muscular", icon = Icons.Default.TrendingDown) {
-            val weightPoints = state.weightTrend.points.map {
-                ChartSeriesPoint(
-                    dateMillis = it.dateMillis,
-                    value = it.value,
-                    secondaryValue = it.movingAverage
-                )
-            }
             Text(
-                "Peso (línea azul) y promedio móvil (línea verde)",
+                "Toca un grupo muscular para ver el desglose de ejercicios.",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(8.dp))
-            MetricLineChart(
-                points = weightPoints,
-                lineColor = SkyAccent,
-                secondaryLineColor = EmeraldPrimary,
-                unitSuffix = "kg"
+            MuscleVolumeBars(
+                items = filteredVolumeByGroup,
+                palette = chartPalette,
+                selectedGroup = selectedMuscleGroup,
+                onSelectGroup = { selectedMuscleGroup = it },
+                exercisesByGroup = groupExercises
             )
-            if (state.muscleTrend.points.size >= 2) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    "Evolución de masa muscular",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = EmeraldPrimary
+        }
+
+        // Unified Body Composition Card (Weight / Muscle / Fat %)
+        SectionCard(title = "Composición corporal", icon = Icons.AutoMirrored.Filled.TrendingDown) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BodyMetricMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = bodyMode == mode,
+                            onClick = { bodyMode = mode },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+            }
+            if (bodyMode == BodyMetricMode.WEIGHT) {
+                Spacer(modifier = Modifier.height(4.dp))
+                FilterChip(
+                    selected = showMovingAvg,
+                    onClick = { showMovingAvg = !showMovingAvg },
+                    label = { Text("Promedio móvil") }
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                MetricLineChart(
-                    points = state.muscleTrend.points.map {
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            when (bodyMode) {
+                BodyMetricMode.WEIGHT -> MetricLineChart(
+                    points = filteredWeightTrend.points.map {
+                        ChartSeriesPoint(
+                            dateMillis = it.dateMillis,
+                            value = it.value,
+                            secondaryValue = if (showMovingAvg) it.movingAverage else null
+                        )
+                    },
+                    lineColor = MistBlue,
+                    secondaryLineColor = if (showMovingAvg) TealPrimary else null,
+                    secondaryLabel = if (showMovingAvg) "Promedio" else null,
+                    unitSuffix = "kg"
+                )
+                BodyMetricMode.MUSCLE -> MetricLineChart(
+                    points = filteredMuscleTrend.points.map {
                         ChartSeriesPoint(dateMillis = it.dateMillis, value = it.value)
                     },
-                    lineColor = EmeraldPrimary,
+                    lineColor = TealPrimary,
                     unitSuffix = "kg"
+                )
+                BodyMetricMode.FAT -> MetricLineChart(
+                    points = fatPoints,
+                    lineColor = WarmSand,
+                    unitSuffix = "%"
                 )
             }
         }
 
-        // Nutrition Today
+        // Nutrition Today with Stacked Macro Bar
         SectionCard(title = "Comidas de hoy", icon = Icons.Default.Restaurant) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MacroProgressBar(
@@ -324,39 +530,77 @@ fun DashboardScreen(
                     current = state.nutritionToday.calories,
                     goal = state.profile.dailyCalorieGoal,
                     unit = "kcal",
-                    color = AmberAccent
+                    color = WarmSand
                 )
                 MacroProgressBar(
                     label = "Proteína",
                     current = state.nutritionToday.proteinG,
                     goal = state.profile.dailyProteinGoal,
                     unit = "g",
-                    color = EmeraldPrimary
+                    color = TealPrimary
+                )
+                MacroSplitBar(
+                    proteinG = state.nutritionToday.proteinG,
+                    carbsG = state.nutritionToday.carbsG,
+                    fatG = state.nutritionToday.fatG,
+                    proteinColor = TealPrimary,
+                    carbsColor = MistBlue,
+                    fatColor = WarmSand
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Carbohidratos: ${state.nutritionToday.carbsG} g",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "● Proteína ${state.nutritionToday.proteinG}g",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TealPrimary
                     )
                     Text(
-                        "Grasa: ${state.nutritionToday.fatG} g",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        "● Carbos ${state.nutritionToday.carbsG}g",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MistBlue
                     )
                     Text(
-                        "${state.nutritionToday.mealCount} comidas",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SkyAccent
+                        "● Grasa ${state.nutritionToday.fatG}g",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = WarmSand
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun QuickActionPill(
+    label: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(3.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, color = accent)
+        }
     }
 }
 
@@ -375,22 +619,15 @@ private fun EmptyDashboardCard(
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Text("¡Bienvenido a Manejo!", style = MaterialTheme.typography.titleLarge)
             Text(
-                "¡Bienvenido a Manejo!",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Text(
-                "Empieza respondiendo tus primeras preguntas de gym, peso o comidas, o carga un set de ejemplo para ver las gráficas en acción.",
+                "Empieza respondiendo tus primeras preguntas de gym, peso o comidas, o carga un set de ejemplo para ver las gráficas interactivas.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = onGoToCheckIn) {
-                    Text("Empezar preguntas")
-                }
-                OutlinedButton(onClick = onLoadSampleData) {
-                    Text("Ver ejemplo")
-                }
+                Button(onClick = onGoToCheckIn) { Text("Empezar preguntas") }
+                OutlinedButton(onClick = onLoadSampleData) { Text("Ver ejemplo") }
             }
         }
     }
@@ -403,14 +640,16 @@ private fun KpiCard(
     subtitle: String,
     icon: ImageVector,
     accentColor: Color,
+    sparklineValues: List<Double>,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(13.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -423,7 +662,7 @@ private fun KpiCard(
                 )
                 Box(
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(accentColor.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
@@ -432,18 +671,18 @@ private fun KpiCard(
                         imageVector = icon,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = accentColor
-            )
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = accentColor)
+            if (sparklineValues.size >= 2) {
+                Spacer(modifier = Modifier.height(6.dp))
+                MiniSparkline(values = sparklineValues, color = accentColor)
+            }
         }
     }
 }
@@ -454,47 +693,49 @@ private fun SectionCard(
     icon: ImageVector,
     content: @Composable () -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = EmeraldPrimary,
-                    modifier = Modifier.size(20.dp)
+                    tint = TealPrimary,
+                    modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(title, style = MaterialTheme.typography.titleLarge)
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             content()
         }
     }
 }
 
 @Composable
-private fun InsightRow(insight: InsightItem) {
+private fun InsightPillCard(insight: InsightItem) {
     val color = when (insight.tone) {
-        InsightTone.POSITIVE -> EmeraldPrimary
-        InsightTone.INFO -> SkyAccent
-        InsightTone.ATTENTION -> RoseAlert
+        InsightTone.POSITIVE -> TealPrimary
+        InsightTone.INFO -> MistBlue
+        InsightTone.ATTENTION -> MutedCoral
     }
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = color.copy(alpha = 0.1f),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(16.dp),
+        color = color.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.30f)),
+        modifier = Modifier.width(248.dp)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(13.dp)) {
             Text(
                 text = insight.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = color
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = insight.message,
                 style = MaterialTheme.typography.bodyMedium,

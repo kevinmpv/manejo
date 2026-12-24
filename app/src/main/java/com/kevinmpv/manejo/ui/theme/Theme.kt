@@ -11,82 +11,95 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val EmeraldPrimary = Color(0xFF10B981)
-val EmeraldLight = Color(0xFF34D399)
-val EmeraldDark = Color(0xFF047857)
-val SkyAccent = Color(0xFF38BDF8)
-val AmberAccent = Color(0xFFF59E0B)
-val RoseAlert = Color(0xFFF43F5E)
+// Harmonious Sage-Teal / Mist-Blue / Warm-Sand / Muted-Coral palette
+val TealPrimary = Color(0xFF2DD4BF)
+val TealLight = Color(0xFF5EEAD4)
+val TealDeep = Color(0xFF0F766E)
+val MistBlue = Color(0xFF7CB7E8)
+val WarmSand = Color(0xFFE8A87C)
+val MutedCoral = Color(0xFFE07A7F)
 
-val DarkBg = Color(0xFF0B1117)
-val DarkSurface = Color(0xFF131C26)
-val DarkSurfaceHigh = Color(0xFF1B2735)
-val DarkOutline = Color(0xFF28384A)
+// Backward-compatible semantic aliases used across screens
+val EmeraldPrimary = TealPrimary
+val EmeraldLight = TealLight
+val EmeraldDark = TealDeep
+val SkyAccent = MistBlue
+val AmberAccent = WarmSand
+val RoseAlert = MutedCoral
+
+val DarkBg = Color(0xFF0F1619)
+val DarkSurface = Color(0xFF162025)
+val DarkSurfaceHigh = Color(0xFF1E2B31)
+val DarkOutline = Color(0xFF293941)
 
 private val DarkColors = darkColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = Color(0xFF032318),
-    primaryContainer = Color(0xFF0B3B2B),
-    onPrimaryContainer = EmeraldLight,
-    secondary = SkyAccent,
-    onSecondary = Color(0xFF052436),
-    secondaryContainer = Color(0xFF0F354D),
-    onSecondaryContainer = Color(0xFFBAE6FD),
-    tertiary = AmberAccent,
-    onTertiary = Color(0xFF2B1A00),
-    error = RoseAlert,
+    primary = TealPrimary,
+    onPrimary = Color(0xFF052723),
+    primaryContainer = Color(0xFF123936),
+    onPrimaryContainer = TealLight,
+    secondary = MistBlue,
+    onSecondary = Color(0xFF0A2236),
+    secondaryContainer = Color(0xFF163245),
+    onSecondaryContainer = Color(0xFFCDE6FA),
+    tertiary = WarmSand,
+    onTertiary = Color(0xFF2D190B),
+    tertiaryContainer = Color(0xFF3E291D),
+    onTertiaryContainer = Color(0xFFF6D4BC),
+    error = MutedCoral,
     background = DarkBg,
-    onBackground = Color(0xFFE6EDF3),
+    onBackground = Color(0xFFEBF1F2),
     surface = DarkSurface,
-    onSurface = Color(0xFFE6EDF3),
+    onSurface = Color(0xFFEBF1F2),
     surfaceVariant = DarkSurfaceHigh,
-    onSurfaceVariant = Color(0xFF94A3B8),
+    onSurfaceVariant = Color(0xFF94A8B0),
     outline = DarkOutline
 )
 
 private val LightColors = lightColorScheme(
-    primary = EmeraldDark,
+    primary = TealDeep,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD1FAE5),
-    onPrimaryContainer = Color(0xFF064E3B),
-    secondary = Color(0xFF0284C7),
+    primaryContainer = Color(0xFFCCF0EB),
+    onPrimaryContainer = Color(0xFF0B4641),
+    secondary = Color(0xFF2E6F9E),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Color(0xFF0C4A6E),
-    tertiary = Color(0xFFD97706),
+    secondaryContainer = Color(0xFFDDECF7),
+    onSecondaryContainer = Color(0xFF123A58),
+    tertiary = Color(0xFFC27143),
     onTertiary = Color.White,
-    error = Color(0xFFE11D48),
-    background = Color(0xFFF4F7FA),
-    onBackground = Color(0xFF0F172A),
+    tertiaryContainer = Color(0xFFF8E5D8),
+    onTertiaryContainer = Color(0xFF5D2F15),
+    error = Color(0xFFC4535A),
+    background = Color(0xFFF5F7F6),
+    onBackground = Color(0xFF142126),
     surface = Color.White,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFEAF0F6),
-    onSurfaceVariant = Color(0xFF475569),
-    outline = Color(0xFFCBD5E1)
+    onSurface = Color(0xFF142126),
+    surfaceVariant = Color(0xFFE8EFED),
+    onSurfaceVariant = Color(0xFF51666D),
+    outline = Color(0xFFD1DDD9)
 )
 
 private val ManejoTypography = Typography(
     headlineLarge = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
+        fontSize = 27.sp,
+        lineHeight = 33.sp,
         letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
         letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp
+        fontSize = 17.sp,
+        lineHeight = 23.sp
     ),
     titleMedium = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 21.sp
+        fontSize = 14.sp,
+        lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
         fontWeight = FontWeight.Normal,
@@ -100,7 +113,7 @@ private val ManejoTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp
     ),
     labelMedium = TextStyle(

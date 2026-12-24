@@ -86,9 +86,19 @@ fun CheckInScreen(
     onFinishedToDashboard: () -> Unit,
     hasData: Boolean,
     onLoadSampleData: () -> Unit,
+    initialFlowKey: String? = null,
+    onConsumeInitialFlow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var activeFlow by remember { mutableStateOf(CheckInFlow.NONE) }
+
+    androidx.compose.runtime.LaunchedEffect(initialFlowKey) {
+        when (initialFlowKey) {
+            "GYM" -> { activeFlow = CheckInFlow.GYM; onConsumeInitialFlow() }
+            "BODY" -> { activeFlow = CheckInFlow.BODY; onConsumeInitialFlow() }
+            "MEAL" -> { activeFlow = CheckInFlow.MEAL; onConsumeInitialFlow() }
+        }
+    }
 
     AnimatedContent(
         targetState = activeFlow,

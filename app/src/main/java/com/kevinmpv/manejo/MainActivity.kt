@@ -21,7 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -72,6 +75,7 @@ private fun ManejoRoot(viewModel: ManejoViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var pendingFlow by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.toastMessage) {
         val message = state.toastMessage
@@ -111,7 +115,8 @@ private fun ManejoRoot(viewModel: ManejoViewModel) {
                 DashboardScreen(
                     state = state,
                     onSelectExercise = viewModel::selectExercise,
-                    onGoToCheckIn = {
+                    onGoToCheckIn = { targetFlow ->
+                        pendingFlow = targetFlow
                         navController.navigate(AppDestination.CHECK_IN.route) {
                             launchSingleTop = true
                         }
@@ -131,7 +136,9 @@ private fun ManejoRoot(viewModel: ManejoViewModel) {
                         }
                     },
                     hasData = state.workouts.isNotEmpty() || state.bodyMetrics.isNotEmpty() || state.meals.isNotEmpty(),
-                    onLoadSampleData = viewModel::loadSampleData
+                    onLoadSampleData = viewModel::loadSampleData,
+                    initialFlowKey = pendingFlow,
+                    onConsumeInitialFlow = { pendingFlow = null }
                 )
             }
             composable(AppDestination.HISTORY.route) {
