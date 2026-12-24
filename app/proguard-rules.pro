@@ -1,0 +1,1 @@
+# Manejo ProGuard rules
